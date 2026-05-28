@@ -1,0 +1,148 @@
+---
+# ── Pacotes base ───────────────────────────────────────────────────────────────
+
+- name: Instalar pacotes base
+  apt:
+    name:
+      - curl
+      - git
+      - unzip
+      - ca-certificates
+      - gnupg
+      - python3-psycopg2
+    state: present
+    update_cache: true
+
+# ── PostgreSQL ─────────────────────────────────────────────────────────────────
+
+- name: Baixar chave GPG do PostgreSQL
+  get_url:
+    url: https://www.postgresql.org/media/keys/ACCC4CF8.asc
+    dest: /tmp/postgresql.asc
+    mode: "0644"
+
+- name: Dearmor chave GPG do PostgreSQL
+  shell: gpg --dearmor < /tmp/postgresql.asc > /usr/share/keyrings/postgresql.gpg
+  args:
+    creates: /usr/share/keyrings/postgresql.gpg
+
+- name: Adicionar repositório PostgreSQL (PGDG)
+  deb822_repository:
+    name: pgdg
+    types: deb
+    uris: https://apt.postgresql.org/pub/repos/apt
+    suites: "{{ ansible_facts['distribution_release'] }}-pgdg"
+    components: main
+    signed_by: /usr/share/keyrings/postgresql.gpg
+    state: present
+
+- name: Instalar PostgreSQL 16
+  apt:
+    name: postgresql-16
+    state: present
+    update_cache: true
+
+- name: Garantir que PostgreSQL está ativo
+  service:
+    name: postgresql
+    state: started
+    enabled: true
+
+- name: Criar usuário do banco
+  community.postgresql.postgresql_user:
+    name: pkl
+    password: "{{ db_password }}"
+    state: present
+  become_user: postgres
+
+- name: Criar banco de dados pkl_bot
+  community.postgresql.postgresql_db:
+    name: pkl_bot
+    owner: pkl
+    encoding: UTF8
+    state: present
+  become_user: postgres
+
+# ── Bun ────────────────────────────────────────────────────────────────────────
+
+- name: Verificar se Bun já está instalado
+  stat:
+    path: "{{ app_home }}/.bun/bin/bun"
+  register: bun_bin
+
+- name: Instalar Bun
+  shell: runuser -l {{ app_user }} -c 'curl -fsSL https://bun.sh/install | bash'
+  environment:
+    HOME: "{{ app_home }}"
+  when: not bun_bin.stat.exists
+
+# ── Repositório ────────────────────────────────────────────────────────────────
+
+- name: Garantir diretório da aplicação
+  file:
+    path: "{{ app_dir }}"
+    state: directory
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0750"
+
+- name: Clonar / atualizar repositório
+  git:
+    repo: "{{ repo_url }}"
+    dest: "{{ app_dir }}"
+    version: "{{ repo_branch }}"
+    force: true
+  become_user: "{{ app_user }}"
+
+# ── Configuração ───────────────────────────────────────────────────────────────
+
+- name: Criar arquivo .env
+  template:
+    src: env.j2
+    dest: "{{ app_dir }}/.env"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0600"
+
+- name: Instalar dependências (bun install)
+  shell: runuser -l {{ app_user }} -c '{{ app_home }}/.bun/bin/bun install --frozen-lockfile'
+  args:
+    chdir: "{{ app_dir }}"
+
+# ── Sudoers para restart sem senha ────────────────────────────────────────────
+
+- name: Permitir deploy reiniciar packetrank sem senha
+  copy:
+    content: "{{ app_user }} ALL=(ALL) NOPASSWD: /bin/systemctl restart packetrank, /bin/systemctl status packetrank\n"
+    dest: /etc/sudoers.d/packetrank
+    mode: "0440"
+    validate: visudo -cf %s
+
+# ── Systemd ────────────────────────────────────────────────────────────────────
+
+- name: Instalar unit file do serviço
+  template:
+    src: packetrank.service.j2
+    dest: /etc/systemd/system/packetrank.service
+    mode: "0644"
+  notify: Recarregar e reiniciar serviço
+
+- name: Forçar reload do systemd imediatamente
+  systemd:
+    daemon_reload: true
+
+- name: Habilitar e (re)iniciar serviço
+  systemd:
+    name: packetrank
+    state: restarted
+    enabled: true
+
+- name: Mostrar status do serviço
+  command: systemctl status packetrank --no-pager
+  register: svc_status
+  changed_when: false
+  failed_when: false
+
+- name: Exibir status
+  debug:
+    msg: "{{ svc_status.stdout_lines }}"

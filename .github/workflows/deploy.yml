@@ -12,33 +12,34 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.1.0
         with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          port: ${{ secrets.VPS_PORT || 22 }}
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          password: ${{ secrets.SSH_PASS }}
+          port: ${{ secrets.SSH_PORT || 22 }}
           script: |
             set -e
 
-            APP_DIR=/opt/pkl-bot
+            APP_DIR=/opt/packetrank
+            BUN=/home/deploy/.bun/bin/bun
 
             echo "→ Pulling latest changes..."
             cd $APP_DIR
             git fetch origin main
             git reset --hard origin/main
 
-            echo "→ Rebuilding and restarting containers..."
-            docker compose -f docker-compose.prod.yml up -d --build --remove-orphans
+            echo "→ Installing dependencies..."
+            $BUN install --frozen-lockfile
 
-            echo "→ Cleaning unused images..."
-            docker image prune -f
+            echo "→ Restarting service..."
+            sudo systemctl restart packetrank
 
-            echo "→ Container status:"
-            docker compose -f docker-compose.prod.yml ps
+            echo "→ Service status:"
+            systemctl status packetrank --no-pager
 
       - name: Notify success
         if: success()

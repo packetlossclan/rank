@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "pkl-bot",
+      "name": "packetrank",
       "dependencies": {
         "discord.js": "^14.16.3",
         "drizzle-orm": "^0.36.4",

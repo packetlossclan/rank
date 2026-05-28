@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      DATABASE_URL: postgresql://pkl:${DB_PASSWORD:-pkl_secret}@db:5432/pkl_bot
+      DATABASE_URL: postgresql://packetrank:${DB_PASSWORD:-pkl_secret}@db:5432/packetrank
     depends_on:
       db:
         condition: service_healthy
@@ -15,13 +15,13 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: pkl
+      POSTGRES_USER: packetrank
       POSTGRES_PASSWORD: ${DB_PASSWORD:-pkl_secret}
-      POSTGRES_DB: pkl_bot
+      POSTGRES_DB: packetrank
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-EXEC", "pg_isready", "-U", "pkl", "-d", "pkl_bot"]
+      test: ["CMD-EXEC", "pg_isready", "-U", "packetrank", "-d", "packetrank"]
       interval: 5s
       timeout: 5s
       retries: 10

@@ -153,23 +153,21 @@ O horário padrão é **20:30 (Brasília)**. Para alterar:
 
 ## 6. Deploy na VPS com Ansible
 
+O Ansible instala PostgreSQL 16 e Bun diretamente na VPS (sem Docker) e configura um serviço systemd para manter o bot em execução.
+
 ### 6.1 Pré-requisitos na VPS
 
 - Debian 11 (Bullseye), Debian 12 (Bookworm) ou Debian 13 (Trixie)
-- Acesso SSH com chave pública configurada
-- Usuário `deploy` (ou edite `ansible/inventory.ini`)
+- Acesso SSH configurado
+- Usuário `deploy` com home em `/home/deploy` (ou edite `ansible/inventory.ini` e `ansible/playbook.yml`)
 
-### 6.2 Instalar Ansible localmente
+### 6.2 Instalar Ansible e coleções localmente
 
 ```bash
-# Linux/macOS
 pip install ansible
 
-# Windows (WSL recomendado)
-pip install ansible
-
-# Instalar coleção Docker
-ansible-galaxy collection install community.docker
+# Coleção para módulos PostgreSQL
+ansible-galaxy collection install community.postgresql
 ```
 
 ### 6.3 Configurar inventory
@@ -184,7 +182,7 @@ Edite `ansible/inventory.ini`:
 ### 6.4 Configurar segredos com Ansible Vault
 
 ```bash
-# Criar arquivo de variáveis criptografado
+mkdir -p ansible/group_vars/all
 ansible-vault create ansible/group_vars/all/vault.yml
 ```
 
@@ -196,23 +194,39 @@ vault_db_password: "senha_forte_aqui"
 vault_guild_id: ""  # deixe vazio para comandos globais
 ```
 
-### 6.5 Configurar URL do repositório
-
-Edite `ansible/playbook.yml` e defina `repo_url` com a URL do seu repositório GitHub.
-
-### 6.6 Executar o playbook
+### 6.5 Executar o playbook
 
 ```bash
-# Primeira execução (instala Docker, clona repo, sobe containers)
+# Primeira execução — instala PostgreSQL, Bun, clona repo, cria serviço systemd
 ansible-playbook -i ansible/inventory.ini ansible/playbook.yml --ask-vault-pass
+```
 
-# Redeploy (apenas atualiza código e reinicia)
-ansible-playbook -i ansible/inventory.ini ansible/playbook.yml --ask-vault-pass --tags deploy
+O playbook realiza automaticamente:
+- Instala PostgreSQL 16 via repositório oficial PGDG
+- Cria o usuário e banco `packetrank`
+- Instala Bun para o usuário `deploy`
+- Clona o repositório em `/opt/packetrank`
+- Cria o arquivo `.env` com as variáveis configuradas
+- Cria e ativa o serviço `packetrank` via systemd
+
+### 6.6 Comandos úteis na VPS após o deploy
+
+```bash
+# Ver logs em tempo real
+journalctl -u packetrank -f
+
+# Reiniciar o serviço
+sudo systemctl restart packetrank
+
+# Ver status
+systemctl status packetrank
 ```
 
 ---
 
 ## 7. Deploy automático com GitHub Actions
+
+A cada push na branch `main`, o workflow conecta na VPS via SSH, faz `git pull`, reinstala dependências e reinicia o serviço systemd.
 
 ### 7.1 Secrets necessários no GitHub
 
@@ -220,38 +234,31 @@ Vá em **Settings → Secrets and variables → Actions → New repository secre
 
 | Secret | Valor |
 |---|---|
-| `VPS_HOST` | IP ou hostname da VPS |
-| `VPS_USER` | Usuário SSH (ex: `deploy`) |
-| `SSH_PRIVATE_KEY` | Conteúdo da chave privada SSH (`cat ~/.ssh/id_rsa`) |
-| `VPS_PORT` | Porta SSH (padrão: `22`) — opcional |
+| `SSH_HOST` | IP ou hostname da VPS |
+| `SSH_USER` | Usuário SSH (ex: `deploy`) |
+| `SSH_PASS` | Senha do usuário SSH |
+| `SSH_PORT` | Porta SSH (padrão: `22`) — opcional |
 
-### 7.2 Preparar a VPS para o CI/CD
+> Se preferir autenticação por chave, substitua `password` por `key` no workflow e use o conteúdo de `~/.ssh/id_rsa` como secret.
 
-O GitHub Actions fará `git pull` + `docker compose up --build` na VPS. A VPS precisa:
+### 7.2 Pré-requisito: VPS preparada pelo Ansible
 
-1. Ter o repositório clonado em `/opt/pkl-bot`
-2. Ter o arquivo `.env` e `docker-compose.prod.yml` criados (via Ansible na primeira vez)
-3. Ter o usuário `deploy` com acesso ao Docker
-
-```bash
-# Na VPS, primeira vez (após executar o Ansible)
-sudo chown -R deploy:deploy /opt/pkl-bot
-```
+O GitHub Actions **não provisiona** a VPS — isso é feito pelo Ansible uma única vez. Após o Ansible, o CI/CD só atualiza o código e reinicia o serviço.
 
 ### 7.3 Como funciona
 
 Todo push na branch `main` dispara:
 1. SSH na VPS
-2. `git pull` do repositório
-3. `docker compose up -d --build` para rebuild e restart
-4. Limpeza de imagens antigas
+2. `git pull` para pegar o código novo
+3. `bun install --frozen-lockfile` para atualizar dependências
+4. `sudo systemctl restart packetrank` para aplicar as mudanças
 
 ---
 
 ## 8. Estrutura do projeto
 
 ```
-pkl-bot/
+packetrank/
 ├── src/
 │   ├── index.ts                 # Entry point
 │   ├── db/

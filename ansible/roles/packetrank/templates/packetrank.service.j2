@@ -1,0 +1,20 @@
+[Unit]
+Description=PKL Bot (Discord)
+Documentation=https://github.com/packetlossclan/rank
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User={{ app_user }}
+WorkingDirectory={{ app_dir }}
+ExecStart={{ app_home }}/.bun/bin/bun run src/index.ts
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=packetrank
+EnvironmentFile={{ app_dir }}/.env
+
+[Install]
+WantedBy=multi-user.target

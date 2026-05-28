@@ -4,9 +4,10 @@
   become: true
 
   vars:
-    app_dir: /opt/pkl-bot
-    app_user: deploy
-    repo_url: "{{ lookup('env', 'REPO_URL') | default('https://github.com/seu-usuario/pkl-bot.git', true) }}"
+    app_dir: /opt/packetrank/packetrank
+    app_user: nginx
+    app_home: /home/nginx
+    repo_url: "{{ lookup('env', 'REPO_URL') | default('https://github.com/packetlossclan/rank.git', true) }}"
     repo_branch: main
 
     # Variáveis sensíveis — defina via ansible-vault ou --extra-vars
@@ -16,4 +17,4 @@
     guild_id: "{{ vault_guild_id | default('') }}"
 
   roles:
-    - pkl-bot
+    - packetrank

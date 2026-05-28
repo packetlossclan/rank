@@ -1,0 +1,7 @@
+---
+- name: Recarregar e reiniciar serviço
+  systemd:
+    name: packetrank
+    daemon_reload: true
+    state: restarted
+    enabled: true
