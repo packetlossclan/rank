@@ -1,0 +1,45 @@
+services:
+  bot:
+    build:
+      context: {{ app_dir }}
+      dockerfile: Dockerfile
+    image: pkl-bot:latest
+    restart: unless-stopped
+    env_file: {{ app_dir }}/.env
+    environment:
+      DATABASE_URL: postgresql://pkl:{{ db_password }}@db:5432/pkl_bot
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - pkl_net
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pkl
+      POSTGRES_PASSWORD: {{ db_password }}
+      POSTGRES_DB: pkl_bot
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-EXEC", "pg_isready", "-U", "pkl", "-d", "pkl_bot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - pkl_net
+    # Sem exposição de porta em produção
+
+volumes:
+  postgres_data:
+
+networks:
+  pkl_net:
+    driver: bridge

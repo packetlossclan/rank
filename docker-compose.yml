@@ -1,0 +1,39 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://pkl:${DB_PASSWORD:-pkl_secret}@db:5432/pkl_bot
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - pkl_net
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pkl
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-pkl_secret}
+      POSTGRES_DB: pkl_bot
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-EXEC", "pg_isready", "-U", "pkl", "-d", "pkl_bot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - pkl_net
+    # Expõe porta apenas em desenvolvimento. Remova em produção.
+    ports:
+      - "127.0.0.1:5432:5432"
+
+volumes:
+  postgres_data:
+
+networks:
+  pkl_net:
+    driver: bridge

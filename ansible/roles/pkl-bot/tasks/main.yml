@@ -1,0 +1,112 @@
+---
+# ── Dependências do sistema ────────────────────────────────────────────────────
+
+- name: Instalar pacotes base
+  apt:
+    name:
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - gnupg
+      - git
+      - python3-pip
+    state: present
+    update_cache: true
+
+- name: Adicionar chave GPG do Docker
+  apt_key:
+    url: https://download.docker.com/linux/debian/gpg
+    state: present
+
+- name: Adicionar repositório Docker
+  apt_repository:
+    repo: "deb [arch=amd64] https://download.docker.com/linux/debian {{ ansible_distribution_release }} stable"
+    state: present
+    filename: docker
+
+- name: Instalar Docker e Docker Compose plugin
+  apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-compose-plugin
+    state: present
+    update_cache: true
+
+- name: Garantir que o serviço Docker está ativo
+  service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Adicionar usuário deploy ao grupo docker
+  user:
+    name: "{{ app_user }}"
+    groups: docker
+    append: true
+
+# ── Repositório ────────────────────────────────────────────────────────────────
+
+- name: Garantir diretório da aplicação
+  file:
+    path: "{{ app_dir }}"
+    state: directory
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0750"
+
+- name: Clonar / atualizar repositório
+  git:
+    repo: "{{ repo_url }}"
+    dest: "{{ app_dir }}"
+    version: "{{ repo_branch }}"
+    force: true
+  become_user: "{{ app_user }}"
+
+# ── Configuração ───────────────────────────────────────────────────────────────
+
+- name: Criar arquivo .env
+  template:
+    src: env.j2
+    dest: "{{ app_dir }}/.env"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0600"
+
+- name: Criar docker-compose de produção
+  template:
+    src: docker-compose.yml.j2
+    dest: "{{ app_dir }}/docker-compose.prod.yml"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: "0640"
+
+# ── Deploy ─────────────────────────────────────────────────────────────────────
+
+- name: Build e iniciar containers
+  community.docker.docker_compose_v2:
+    project_src: "{{ app_dir }}"
+    files:
+      - docker-compose.prod.yml
+    state: present
+    pull: always
+    build: always
+  become_user: "{{ app_user }}"
+
+- name: Aguardar banco de dados ficar saudável
+  community.docker.docker_container_info:
+    name: pkl-bot_db_1
+  register: db_info
+  until: db_info.container.State.Health.Status == "healthy"
+  retries: 12
+  delay: 5
+
+- name: Exibir status dos containers
+  command: docker compose -f {{ app_dir }}/docker-compose.prod.yml ps
+  register: compose_status
+  changed_when: false
+
+- name: Mostrar status
+  debug:
+    msg: "{{ compose_status.stdout_lines }}"

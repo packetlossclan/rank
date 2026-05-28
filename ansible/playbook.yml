@@ -1,0 +1,19 @@
+---
+- name: Deploy PKL Bot na VPS
+  hosts: vps
+  become: true
+
+  vars:
+    app_dir: /opt/pkl-bot
+    app_user: deploy
+    repo_url: "{{ lookup('env', 'REPO_URL') | default('https://github.com/seu-usuario/pkl-bot.git', true) }}"
+    repo_branch: main
+
+    # Variáveis sensíveis — defina via ansible-vault ou --extra-vars
+    discord_token: "{{ vault_discord_token }}"
+    discord_client_id: "{{ vault_discord_client_id }}"
+    db_password: "{{ vault_db_password | default('pkl_secret_change_me') }}"
+    guild_id: "{{ vault_guild_id | default('') }}"
+
+  roles:
+    - pkl-bot
